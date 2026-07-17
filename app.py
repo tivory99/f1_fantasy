@@ -10,7 +10,7 @@ if not os.path.exists(cache_dir):
     os.makedirs(cache_dir)
 fastf1.Cache.enable_cache(cache_dir)
 
-st.set_page_config(page_title="Grid Rivals F1 Fantasy", layout="wide")
+st.set_page_config(page_title="F1 Practice Analyzer", layout="wide")
 
 # Custom F1 Dark Theme CSS
 st.markdown(
@@ -67,7 +67,9 @@ st.markdown(
         border-right: 1px solid rgba(255, 24, 1, 0.2) !important;
     }
     
-    section[data-testid="stSidebar"] .stSelectbox label {
+    section[data-testid="stSidebar"] .stSelectbox label,
+    section[data-testid="stSidebar"] .stRadio label,
+    section[data-testid="stSidebar"] .stRadio div {
         font-family: 'Orbitron', sans-serif !important;
         color: #ffffff !important;
         font-size: 0.9rem !important;
@@ -176,7 +178,7 @@ st.markdown(
 st.markdown(
     """
     <div class="main-title-container">
-        <div class="main-title">🏁 Grid Rivals F1 Fantasy</div>
+        <div class="main-title">🏁 F1 Practice Analyzer</div>
         <div class="main-subtitle">Practice Session Pace & Strategy Analyzer</div>
     </div>
     """,
@@ -222,23 +224,14 @@ try:
     if 'EventFormat' in event.index and str(event['EventFormat']).lower() == 'sprint':
         is_sprint = True
         
-    # Logic: If Sprint weekend, FP1 is the only practice before Parc Fermé
-    # If Standard weekend, FP3 captures late qualifying and race sim
-    session_name = 'FP1' if is_sprint else 'FP3'
+    # Logic: Sprint format has only FP1 before Parc Fermé
+    # Standard format has FP1, FP2, FP3
     format_name = 'Sprint Weekend' if is_sprint else 'Standard Weekend'
     
-    st.markdown(
-        f"""
-        <div style="background-color: rgba(18, 22, 31, 0.5); padding: 15px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 20px;">
-            <span style="font-family: 'Orbitron', sans-serif; font-size: 1.3rem; font-weight: 700; color: #ffffff;">🏁 {event_name}</span>
-            <span style="background-color: {'#ff1801' if is_sprint else '#00bfff'}; color: white; padding: 3px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; margin-left: 10px; text-transform: uppercase; font-family: 'Orbitron', sans-serif;">{format_name}</span>
-            <div style="font-size: 0.95rem; color: #a0a0a0; margin-top: 8px;">
-                Target Session: <strong style="color: #ffffff;">{session_name}</strong> <em>(Best representation of true pace before Parc Fermé)</em>
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+    # Practice Session Selection
+    available_sessions = ['FP1'] if is_sprint else ['FP1', 'FP2', 'FP3']
+    default_session_index = len(available_sessions) - 1 # Default to latest available
+    target_session_name = st.sidebar.radio("Select Practice Session", available_sessions, index=default_session_index, horizontal=True)
 
 except Exception as e:
     st.error(f"Error loading event schedule: {e}")
@@ -248,24 +241,74 @@ except Exception as e:
 # Load Session Data
 # --------------------------
 try:
-    with st.spinner(f"Loading {session_name} data from fastf1... This might take a moment if it's not cached."):
-        session = fastf1.get_session(year, round_num, session_name)
-        session.load(telemetry=False, weather=False, messages=False)
-        laps = session.laps
+    loaded_session_name = None
+    session = None
+    laps = None
 
-    # Check if laps data is valid
-    if laps.empty:
-        st.warning(f"No lap data available for {session_name}. It might not have happened yet or was cancelled.")
+    # Attempt to load the selected session
+    try:
+        with st.spinner(f"Attempting to load {target_session_name} data from fastf1..."):
+            current_session = fastf1.get_session(year, round_num, target_session_name)
+            current_session.load(telemetry=False, weather=False, messages=False)
+            current_laps = current_session.laps
+            
+            if not current_laps.empty:
+                session = current_session
+                laps = current_laps
+                loaded_session_name = target_session_name
+    except Exception:
+        pass
+
+    # Render the Event Banner and check if session data was successfully loaded
+    if loaded_session_name:
+        fallback_text = ""
+        
+        st.markdown(
+            f"""
+            <div style="background-color: rgba(18, 22, 31, 0.5); padding: 15px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 20px;">
+                <span style="font-family: 'Orbitron', sans-serif; font-size: 1.3rem; font-weight: 700; color: #ffffff;">🏁 {event_name}</span>
+                <span style="background-color: {'#ff1801' if is_sprint else '#00bfff'}; color: white; padding: 3px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; margin-left: 10px; text-transform: uppercase; font-family: 'Orbitron', sans-serif;">{format_name}</span>
+                <div style="font-size: 0.95rem; color: #a0a0a0; margin-top: 8px;">
+                    Active Session: <strong style="color: #ffffff;">{loaded_session_name}</strong>{fallback_text} <em>(Best available practice pace representation)</em>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+    else:
+        # Render basic event banner
+        st.markdown(
+            f"""
+            <div style="background-color: rgba(18, 22, 31, 0.5); padding: 15px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.05); margin-bottom: 20px;">
+                <span style="font-family: 'Orbitron', sans-serif; font-size: 1.3rem; font-weight: 700; color: #ffffff;">🏁 {event_name}</span>
+                <span style="background-color: {'#ff1801' if is_sprint else '#00bfff'}; color: white; padding: 3px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold; margin-left: 10px; text-transform: uppercase; font-family: 'Orbitron', sans-serif;">{format_name}</span>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+        
+        # Render friendly warning that session hasn't happened yet
+        st.markdown(
+            f"""
+            <div class="strategy-card" style="border-left-color: #ff1801; background: linear-gradient(135deg, rgba(255, 24, 1, 0.1) 0%, rgba(18, 22, 31, 0.9) 100%);">
+                <h4>⚠️ Session Not Available Yet</h4>
+                <p>The practice session(s) for the <strong>{event_name}</strong> have not happened yet, or data is not yet published by the FIA.</p>
+                    The selected session ({target_session_name}) is not available yet or data is missing. Please try another session or check back later.
+                </p>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
         st.stop()
 
-    # Insight callout for Grid Rivals strategy in the sidebar
+    # Insight callout for Practice Analysis in the sidebar
     st.sidebar.markdown("---")
     st.sidebar.markdown(
         """
         <div class="strategy-card">
-            <h4>💡 Grid Rivals Strategy</h4>
-            <p><strong>Qualifying Talent Driver (&lt;$18M):</strong> Look for drivers close to the front-runners on the <strong>SOFT</strong> compound. They receive a <strong>2x multiplier</strong>, which yields massive points if they progress to Q3.</p>
-            <p><strong>Race Overtake Monsters:</strong> Target drivers with strong, consistent long-run pace (low <strong>Median Lap</strong> and low <strong>Std Dev</strong>) who qualified lower. They will generate huge <strong>positions gained</strong> points.</p>
+            <h4>💡 Practice Analysis Guide</h4>
+            <p><strong>Qualifying Pace:</strong> Look at the <strong>SOFT</strong> compound times to gauge single-lap performance and car potential. This is crucial for predicting grid positions.</p>
+            <p><strong>Race Pace:</strong> Analyze long runs for consistency (low <strong>Std Dev</strong>) and pure pace (low <strong>Median Lap</strong>). This indicates tire degradation and race-day strength.</p>
         </div>
         """,
         unsafe_allow_html=True
@@ -376,11 +419,11 @@ try:
         st.markdown(
             """
             <div class="info-card">
-                <h4>💡 How to use Qualifying Pace for F1 Fantasy</h4>
+                <h4>💡 Analyzing Qualifying Pace</h4>
                 <ul style="margin-bottom: 0px; padding-left: 20px;">
-                    <li><strong>Talent Driver Selection (under $18M):</strong> Look for drivers who are close in pace to the top teams on the <strong>SOFT</strong> compound. They receive a <strong>2x multiplier</strong>, which yields massive points if they progress to Q3.</li>
-                    <li><strong>Teammate Head-to-Head:</strong> Compare teammates directly. The driver with the faster soft-tire time is highly likely to qualify ahead, earning critical head-to-head bonus points.</li>
-                    <li><strong>Compound Versatility:</strong> Check times on <strong>MEDIUM</strong> or <strong>HARD</strong> tires to see who has strong secondary pace if track temperatures drop or if they need to progress through Q1/Q2 on harder compounds.</li>
+                    <li><strong>Single Lap Performance:</strong> Focus on the <strong>SOFT</strong> compound times to evaluate outright car speed and driver confidence over a single lap.</li>
+                    <li><strong>Teammate Comparisons:</strong> Compare teammates directly on the soft tire to predict the qualifying head-to-head battle.</li>
+                    <li><strong>Compound Versatility:</strong> Check times on <strong>MEDIUM</strong> or <strong>HARD</strong> tires. This indicates alternative qualifying strategies or pace if track conditions change.</li>
                 </ul>
                 <div style="margin-top: 10px; font-size: 0.85rem; color: #ff1801; font-weight: bold;">
                     🔥 The fastest lap time recorded for each tire compound is highlighted in the table below.
@@ -398,11 +441,11 @@ try:
         st.markdown(
             """
             <div class="info-card" style="border-left-color: #00ff80;">
-                <h4 style="color: #00ff80 !important;">💡 How to use Race Pace for F1 Fantasy</h4>
+                <h4 style="color: #00ff80 !important;">💡 Interpreting Race Pace</h4>
                 <ul style="margin-bottom: 0px; padding-left: 20px;">
-                    <li><strong>Overtake Monsters:</strong> Look for drivers high on this list (low Median Lap times) but who historically qualify lower down the grid. These drivers will move forward during the race, capturing huge <strong>positions gained points</strong>.</li>
-                    <li><strong>Tire Degradation (Std Dev):</strong> A <strong>low Standard Deviation</strong> indicates a driver is highly consistent and their tire wear is low. They can run longer stints and maintain pace, making them safe bets for clean races. A high Standard Deviation suggests tire drop-off or inconsistent pace.</li>
-                    <li><strong>Tire Choice Strategy:</strong> Compare the median pace between compounds. If the difference between Medium and Hard pace is small, drivers running Hard tires will have a massive strategic advantage during the race.</li>
+                    <li><strong>True Race Potential:</strong> Drivers high on this list (low Median Lap times) have strong underlying race pace, which can offset a poor qualifying position.</li>
+                    <li><strong>Tire Degradation (Std Dev):</strong> A <strong>low Standard Deviation</strong> indicates high consistency and low tire wear. These drivers can run longer stints effectively. High Standard Deviation suggests tire drop-off or traffic issues.</li>
+                    <li><strong>Tire Strategy:</strong> Compare pace across compounds. Small deltas between Medium and Hard pace suggest the Hard tire will be a powerful race tire.</li>
                 </ul>
                 <div style="margin-top: 10px; font-size: 0.85rem; color: #00ff80; font-weight: bold;">
                     🟢 The stint with the absolute fastest Median Lap Time is highlighted in green. 
@@ -513,8 +556,8 @@ try:
             <div class="info-card" style="border-left-color: #ff5b4f;">
                 <h4 style="color: #ff5b4f !important;">👥 Teammate Head-to-Head Battle Tracker</h4>
                 <p style="margin-bottom: 0px;">
-                    In Grid Rivals, beating a teammate in Qualifying or the Race awards critical bonus points. 
-                    Below is the head-to-head comparison for each team's drivers based on their practice session performance.
+                    Understanding intra-team dominance is key to evaluating a driver's absolute performance ceiling in their machinery. 
+                    Below is the head-to-head comparison for each team's drivers based on their practice pace.
                 </p>
                 <div style="margin-top: 10px; font-size: 0.85rem; color: #ff5b4f; font-weight: bold;">
                     👑 The winner of each head-to-head category is highlighted and marked in bold text.
